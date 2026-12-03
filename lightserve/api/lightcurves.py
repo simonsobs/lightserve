@@ -2,12 +2,12 @@
 Endpoints for lightcurves
 """
 
+import io
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
-import io
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request, status, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response, status
 from lightcurvedb.models.exceptions import SourceNotFoundException
 from lightcurvedb.models.lightcurves import (
     SourceLightcurveBinnedFrequency,
@@ -18,9 +18,9 @@ from lightcurvedb.models.lightcurves import (
 
 from lightserve.database import DatabaseBackend
 from lightserve.processing.renderer import (
-    _transform_flux_measurements_to_parquet,
     _transform_flux_measurements_to_csv,
     _transform_flux_measurements_to_hdf5,
+    _transform_flux_measurements_to_parquet,
 )
 
 from .auth import requires
@@ -33,7 +33,8 @@ lightcurves_router = APIRouter(prefix="/lightcurves", tags=["Lightcurves"])
     summary="Get unbinned lightcurve",
     description=(
         "Return an unbinned lightcurve for a source, using either frequency- or "
-        "instrument-selected views. Requires scope lcs:read."
+        "instrument-selected views. "
+        "Requires scope lcs:read."
     ),
 )
 @requires("lcs:read")
@@ -64,6 +65,8 @@ async def lightcurves_get_unbinned_lightcurve(
     summary="Get binned lightcurve",
     description=(
         "Return a binned lightcurve for a source using a time binning strategy. "
+        "Only measurements with no active quality flags contribute. "
+        "Measurements whose flags are all overridden contribute normally. "
         "Requires scope lcs:read."
     ),
 )

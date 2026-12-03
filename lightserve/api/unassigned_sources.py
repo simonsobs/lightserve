@@ -2,11 +2,10 @@
 API for getting unassigned source information.
 """
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Request, status
-from typing import Literal
-
 from lightcurvedb.models.exceptions import (
     CandidateReviewConflictError,
     SourceNotFoundException,
@@ -17,12 +16,12 @@ from lightcurvedb.models.review import (
     CandidateMergeCommand,
     CandidateReviewDecision,
 )
-from lightcurvedb.models.unassigned_source import UnassignedSource
 from lightcurvedb.models.unassigned_flux import UnassignedFluxMeasurement
+from lightcurvedb.models.unassigned_source import UnassignedSource
+
 from lightserve.database import DatabaseBackend
 
 from .auth import requires
-from .settings import settings
 
 unassigned_sources_router = APIRouter(prefix="/unassigned", tags=["Unassigned sources"])
 

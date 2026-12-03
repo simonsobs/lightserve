@@ -4,7 +4,6 @@ Add observations to a source.
 
 from uuid import UUID
 
-import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from lightcurvedb.models.cutout import Cutout
 from lightcurvedb.models.flux import FluxMeasurement
@@ -70,9 +69,10 @@ async def add_observation_batch(
 
 @observations_router.post(
     "/parquet",
-    summary="Create observations from parquet file",
+    summary="Create flux measurements from Parquet",
     description=(
-        "Create flux measurements and optional cutouts from a parquet file. Requires scope lcs:create"
+        "Upload a Parquet file of flux measurements. "
+        "Requires scope lcs:create."
     ),
 )
 @requires("lcs:create")
@@ -80,18 +80,9 @@ async def add_observation_parquet(
     request: Request,
     file: UploadFile,
     backend: DatabaseBackend,
-) -> list[UUID]:
-    """
-    Create flux measurements and cutouts from a parquet file. The parquet file should
-    contain all necessary information to create the flux measurements and cutouts, and
-    should be formatted according to the specifications outlined in the documentation.
-    """
-
+) -> None:
     try:
-        measurement_ids = await backend.fluxes.ingest_dataframe(
-            df=pd.read_parquet(file.file)
-        )
-        return measurement_ids
+        await backend.fluxes.ingest_dataframe(parquet_bytes=file.file)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
