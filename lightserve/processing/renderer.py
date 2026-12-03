@@ -1,13 +1,10 @@
 import io
 
+import h5py
 import pyarrow as pa
 import pyarrow.parquet as pq
-
-
-import h5py
-from pydantic_csv import BasemodelCSVWriter
-
 from lightcurvedb.models.flux import FluxMeasurement
+from pydantic_csv import BasemodelCSVWriter
 
 
 def _transform_flux_measurements_to_parquet(
@@ -25,11 +22,34 @@ def _transform_flux_measurements_to_parquet(
         Binary stream to write to (managed by caller)
     """
 
-    rb = pa.RecordBatch.from_pylist([x.model_dump() for x in data])
-    # Write to Parquet
-    pq.write_table(pa.Table.from_batches([rb]), handle)
-
-    return
+    time_type = pa.scalar(data[0].time).type if data else pa.timestamp("us", tz="UTC")
+    schema = pa.schema(
+        [
+            ("measurement_id", pa.string()),
+            ("frequency", pa.int64()),
+            ("module", pa.string()),
+            ("source_id", pa.string()),
+            ("time", time_type),
+            ("ra", pa.float64()),
+            ("dec", pa.float64()),
+            ("ra_uncertainty", pa.float64()),
+            ("dec_uncertainty", pa.float64()),
+            ("flux", pa.float64()),
+            ("flux_err", pa.float64()),
+            ("extra", pa.struct([("flags", pa.list_(pa.string()))])),
+            ("flags", pa.uint32()),
+            ("flag_overrides", pa.uint32()),
+        ]
+    )
+    rows = [
+        {
+            **measurement.model_dump(),
+            "measurement_id": str(measurement.measurement_id),
+            "source_id": str(measurement.source_id),
+        }
+        for measurement in data
+    ]
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), handle)
 
 
 def _transform_flux_measurements_to_csv(
@@ -72,25 +92,17 @@ def _transform_flux_measurements_to_hdf5(
     if not data:
         return
 
-    def serialize_flux_measurement(fm: FluxMeasurement) -> dict:
-        base = fm.model_dump()
-        return {
-            "measurement_id": str(base["measurement_id"]),
-            "frequency": base["frequency"],
-            "module": base["module"],
-            "source_id": str(base["source_id"]),
-            "time": base["time"].isoformat(),
-            "flux": base["flux"],
-            "flux_err": base["flux_err"],
-            "ra": base["ra"],
-            "dec": base["dec"],
-            "ra_uncertainty": base["ra_uncertainty"],
-            "dec_uncertainty": base["dec_uncertainty"],
-            "extra": str(base["extra"]) if base["extra"] is not None else "",
-        }
-
-    data = [serialize_flux_measurement(fm) for fm in data]
-
+    rows = [measurement.model_dump() for measurement in data]
     with h5py.File(handle, "w") as hf:
-        for field in FluxMeasurement.model_fields.keys():
-            hf.create_dataset(field, data=[x[field] for x in data])
+        for field in FluxMeasurement.model_fields:
+            values = [row[field] for row in rows]
+            if field in ("measurement_id", "source_id"):
+                values = [str(value) for value in values]
+            elif field == "time":
+                values = [value.isoformat() for value in values]
+            elif field == "extra":
+                values = [str(value) if value is not None else "" for value in values]
+            elif field in ("ra_uncertainty", "dec_uncertainty"):
+                values = [float("nan") if value is None else value for value in values]
+            dtype = "uint32" if field in ("flags", "flag_overrides") else None
+            hf.create_dataset(field, data=values, dtype=dtype)
