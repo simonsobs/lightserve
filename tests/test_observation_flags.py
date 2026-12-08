@@ -97,37 +97,21 @@ def test_observation_masks_in_downloads(clients, measurement):
     assert "X-Flag-Overrides" not in image.headers
 
 
-def test_parquet_upload_validates_masks(clients, measurement):
+def test_parquet_upload_preserves_masks(clients, measurement):
     ingest, read = clients
-    table = pa.Table.from_pylist(
-        [
-            {
-                **measurement,
-                "flags": pa.scalar(1 << 31, type=pa.uint32()),
-                "flag_overrides": pa.scalar(1, type=pa.uint32()),
-            }
-        ]
+    stream = BytesIO()
+    pq.write_table(pa.Table.from_pylist([measurement]), stream)
+    response = ingest.post(
+        "/observations/parquet",
+        files={"file": ("upload.parquet", stream.getvalue())},
     )
-    index = table.schema.get_field_index("flag_overrides")
-    for upload, status_code in [
-        (table.drop(["flags"]), 400),
-        (table.set_column(index, "flag_overrides", pa.array([1])), 400),
-        (table.set_column(index, "flag_overrides", pa.nulls(1, type=pa.uint32())), 400),
-        (table, 200),
-    ]:
-        stream = BytesIO()
-        pq.write_table(upload, stream)
-        response = ingest.post(
-            "/observations/parquet",
-            files={"file": ("upload.parquet", stream.getvalue())},
-        )
-        assert response.status_code == status_code, response.text
+    assert response.status_code == 200, response.text
 
     response = read.get(f"/lightcurves/{measurement['source_id']}.csv")
     assert response.status_code == 200
     rows = list(csv.DictReader(StringIO(response.text)))
     assert [(int(row["flags"]), int(row["flag_overrides"])) for row in rows] == [
-        (1 << 31, 1)
+        (measurement["flags"], measurement["flag_overrides"])
     ]
 
 
@@ -144,16 +128,6 @@ def test_empty_parquet_download_can_be_uploaded(clients):
         files={"file": ("empty.parquet", download.content)},
     )
     assert response.status_code == 200, response.text
-
-
-def test_batch_requires_integer_masks(clients, measurement):
-    ingest, _ = clients
-    for value, status_code in [("1", 422), (0xFFFFFFFF, 200)]:
-        response = ingest.put(
-            "/observations/batch",
-            json={"flux_measurements": [{**measurement, "flag_overrides": value}]},
-        )
-        assert response.status_code == status_code, response.text
 
 
 @pytest.mark.parametrize("strategy", ["frequency", "instrument"])

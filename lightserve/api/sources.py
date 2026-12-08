@@ -131,6 +131,7 @@ async def sources_get_summary(
 
 @sources_router.get(
     "/{source_id}",
+    response_model_exclude_unset=True,
     summary="Get source by id",
     description="Return a single source by identifier. Requires scope lcs:read.",
 )
@@ -139,11 +140,19 @@ async def sources_get_by_id(
     request: Request,
     backend: DatabaseBackend,
     source_id: UUID = Path(..., description="Source identifier."),
+    fixed_only: bool = Query(
+        False, description="Require a stationary catalog source with an ICRS position."
+    ),
 ) -> Source:
     """
     Get a source corresponding to a specific ID.
     """
 
+    if fixed_only:
+        matches = await backend.sources.fixed_sources(source_id=source_id)
+        if not matches:
+            raise HTTPException(404, detail=f"No fixed source with ID {source_id}")
+        return matches[0]
     try:
         return await backend.sources.get(source_id=source_id)
     except SourceNotFoundException:

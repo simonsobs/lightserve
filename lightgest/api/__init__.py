@@ -8,12 +8,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from lightgest.database import lifespan
 
 from .auth import setup_auth
+from .catalog import catalog_router
 from .instruments import instrument_router
+from .maps import maps_router
 from .observations import observations_router
 from .settings import settings
 from .sources import sources_router
 
 openapi_tags = [
+    {
+        "name": "Maps",
+        "description": "Register and replace map catalog records with lcs:create or remove them with lcs:delete.",
+    },
+    {
+        "name": "Source catalog",
+        "description": "Register and update catalog entries with lcs:create or remove them with lcs:delete.",
+    },
     {
         "name": "Sources",
         "description": (
@@ -51,6 +61,8 @@ if settings.add_cors:
 app = setup_auth(app)
 
 app.include_router(sources_router)
+app.include_router(maps_router)
+app.include_router(catalog_router)
 app.include_router(observations_router)
 app.include_router(instrument_router)
 

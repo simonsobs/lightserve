@@ -8,13 +8,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from lightserve.database import lifespan
 
 from .auth import setup_auth
+from .catalog import catalog_router
 from .cutouts import cutouts_router
 from .lightcurves import lightcurves_router
+from .map_lookup import map_lookup_router
+from .maps import maps_router
 from .settings import settings
 from .sources import sources_router
 from .unassigned_sources import unassigned_sources_router
 
 openapi_tags = [
+    {
+        "name": "Maps",
+        "description": "Map catalog records, product relationships and sky coverage. Requires lcs:read.",
+    },
+    {
+        "name": "Source catalog",
+        "description": "Fixed-source, ephemeris and remote catalog queries. Requires lcs:read.",
+    },
     {
         "name": "Lightcurves",
         "description": (
@@ -53,6 +64,9 @@ if settings.add_cors:
 app = setup_auth(app)
 
 app.include_router(lightcurves_router)
+app.include_router(map_lookup_router)
+app.include_router(maps_router)
+app.include_router(catalog_router)
 app.include_router(sources_router)
 app.include_router(cutouts_router)
 app.include_router(unassigned_sources_router)
