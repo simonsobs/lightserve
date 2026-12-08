@@ -43,10 +43,11 @@ def measurement():
 
 def test_observation_masks_in_downloads(clients, measurement):
     ingest, read = clients
+    measurement["assignment"] = 2
     cutout = {
         **{
             key: measurement[key]
-            for key in ("source_id", "time", "frequency", "module")
+            for key in ("source_id", "time", "frequency", "module", "assignment")
         },
         "units": "mJy",
         "data": [[1.0]],
@@ -62,10 +63,15 @@ def test_observation_masks_in_downloads(clients, measurement):
     url = f"/lightcurves/{source_id}"
     expected = (measurement["flags"], measurement["flag_overrides"])
 
+    history = read.get(f"/unassigned/flux/{source_id}")
+    assert history.status_code == 200
+    assert history.json()[0]["assignment"] == 2
+
     csv_download = read.get(f"{url}.csv")
     assert csv_download.status_code == 200
     row = next(csv.DictReader(StringIO(csv_download.text)))
     assert (int(row["flags"]), int(row["flag_overrides"])) == expected
+    assert int(row["assignment"]) == 2
 
     parquet = read.get(f"{url}.parquet")
     assert parquet.status_code == 200
@@ -73,11 +79,14 @@ def test_observation_masks_in_downloads(clients, measurement):
     assert table["flags"].type == table["flag_overrides"].type == pa.uint32()
     row = table.to_pylist()[0]
     assert (row["flags"], row["flag_overrides"]) == expected
+    assert table["assignment"].type == pa.int64()
+    assert row["assignment"] == 2
 
     hdf = read.get(f"{url}.hdf5")
     assert hdf.status_code == 200
     with h5py.File(BytesIO(hdf.content)) as dataset:
         assert (dataset["flags"][0], dataset["flag_overrides"][0]) == expected
+        assert dataset["assignment"][0] == 2
 
     assert cutout_id == measurement_id == measurement["measurement_id"]
     stored_cutout = read.portal.call(
@@ -89,6 +98,7 @@ def test_observation_masks_in_downloads(clients, measurement):
         cutout["flags"],
         cutout["flag_overrides"],
     )
+    assert stored_cutout.assignment == 2
     image = read.get(
         f"/cutouts/flux/{source_id}/{measurement_id}", params={"ext": "fits"}
     )
@@ -99,6 +109,7 @@ def test_observation_masks_in_downloads(clients, measurement):
 
 def test_parquet_upload_preserves_masks(clients, measurement):
     ingest, read = clients
+    measurement["assignment"] = 4
     stream = BytesIO()
     pq.write_table(pa.Table.from_pylist([measurement]), stream)
     response = ingest.post(
@@ -110,6 +121,7 @@ def test_parquet_upload_preserves_masks(clients, measurement):
     response = read.get(f"/lightcurves/{measurement['source_id']}.csv")
     assert response.status_code == 200
     rows = list(csv.DictReader(StringIO(response.text)))
+    assert [int(row["assignment"]) for row in rows] == [4]
     assert [(int(row["flags"]), int(row["flag_overrides"])) for row in rows] == [
         (measurement["flags"], measurement["flag_overrides"])
     ]
@@ -140,6 +152,7 @@ def test_binned_and_unbinned_quality_flags(clients, measurement, strategy):
         "flux": 10,
         "flags": 8,
         "flag_overrides": 8,
+        "assignment": 2,
     }
     response = ingest.put(
         "/observations/batch", json={"flux_measurements": [measurement, overridden]}
@@ -152,15 +165,20 @@ def test_binned_and_unbinned_quality_flags(clients, measurement, strategy):
     assert raw.status_code == 200, raw.text
     (raw_curve,) = raw.json()["lightcurves"].values()
     assert {
-        measurement_id: (flags, flag_overrides)
-        for measurement_id, flags, flag_overrides in zip(
+        measurement_id: (flags, flag_overrides, assignment)
+        for measurement_id, flags, flag_overrides, assignment in zip(
             raw_curve["measurement_id"],
             raw_curve["flags"],
             raw_curve["flag_overrides"],
+            raw_curve["assignment"],
             strict=True,
         )
     } == {
-        row["measurement_id"]: (row["flags"], row["flag_overrides"])
+        row["measurement_id"]: (
+            row["flags"],
+            row["flag_overrides"],
+            row.get("assignment", 0),
+        )
         for row in [measurement, overridden]
     }
 

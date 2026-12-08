@@ -39,6 +39,7 @@ def _transform_flux_measurements_to_parquet(
             ("extra", pa.struct([("flags", pa.list_(pa.string()))])),
             ("flags", pa.uint32()),
             ("flag_overrides", pa.uint32()),
+            ("assignment", pa.int64()),
         ]
     )
     rows = [
@@ -93,6 +94,7 @@ def _transform_flux_measurements_to_hdf5(
         return
 
     rows = [measurement.model_dump() for measurement in data]
+    dtypes = {"flags": "uint32", "flag_overrides": "uint32", "assignment": "int64"}
     with h5py.File(handle, "w") as hf:
         for field in FluxMeasurement.model_fields:
             values = [row[field] for row in rows]
@@ -104,5 +106,4 @@ def _transform_flux_measurements_to_hdf5(
                 values = [str(value) if value is not None else "" for value in values]
             elif field in ("ra_uncertainty", "dec_uncertainty"):
                 values = [float("nan") if value is None else value for value in values]
-            dtype = "uint32" if field in ("flags", "flag_overrides") else None
-            hf.create_dataset(field, data=values, dtype=dtype)
+            hf.create_dataset(field, data=values, dtype=dtypes.get(field))
