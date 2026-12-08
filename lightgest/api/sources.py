@@ -9,6 +9,7 @@ from lightcurvedb.models.exceptions import SourceNotFoundException
 from lightcurvedb.models.source import Source
 
 from lightgest.database import DatabaseBackend
+from lightserve.database.catalog import catalog_errors
 
 from .auth import requires
 
@@ -26,7 +27,8 @@ async def sources_put(
     content: Source,
     backend: DatabaseBackend,
 ) -> UUID:
-    return await backend.sources.create(source=content)
+    with catalog_errors():
+        return await backend.sources.create(content)
 
 
 @sources_router.put(
@@ -40,7 +42,8 @@ async def sources_create(
     content: list[Source],
     backend: DatabaseBackend,
 ) -> list[UUID]:
-    return await backend.sources.create_batch(sources=content)
+    with catalog_errors():
+        return await backend.sources.create_batch(sources=content)
 
 
 @sources_router.get(
@@ -68,9 +71,15 @@ async def sources_delete(
     request: Request,
     backend: DatabaseBackend,
     source_id: UUID = Path(..., description="Source identifier."),
+    fixed_only: bool = False,
 ):
+    if fixed_only:
+        with catalog_errors():
+            await backend.sources.delete_fixed(source_id)
+        return
     try:
-        await backend.sources.delete(source_id=source_id)
+        with catalog_errors():
+            await backend.sources.delete(source_id=source_id)
     except SourceNotFoundException:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
