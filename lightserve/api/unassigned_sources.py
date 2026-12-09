@@ -99,8 +99,11 @@ async def unassigned_sources_get_by_id(
 
 @unassigned_sources_router.get(
     "/flux/{source_id}",
-    summary="Get flux measurements for an unassigned source by id",
-    description="Return flux measurements for an unassigned source by identifier. Requires scope lcs:read.",
+    summary="Get a candidate's flux measurement history",
+    description=(
+        "Return detections pending review (assignment 1), assigned by review (2), "
+        "or categorized as noise (3). Requires scope lcs:review."
+    ),
 )
 @requires("lcs:review")
 async def unassigned_flux_get_for_source(
@@ -129,8 +132,9 @@ def _conflict(error: CandidateReviewConflictError) -> HTTPException:
     "/merge",
     summary="Merge an unassigned source into another",
     description=(
-        "Reparent an unmatched candidate's flux measurements onto another unmatched "
-        "candidate and mark it merged. Requires scope lcs:review."
+        "Move the candidate's pending flux measurements and cutouts to the target "
+        "candidate's source ID and mark the original candidate merged. Both candidates "
+        "must be unmatched. Requires scope lcs:review."
     ),
 )
 @requires("lcs:review")
@@ -140,7 +144,7 @@ async def unassigned_source_merge(
     backend: DatabaseBackend,
 ) -> CandidateMerge:
     """
-    Merge two unassigned sources together.
+    Merge the candidate's observations into the specified target candidate.
     """
     try:
         return await backend.unassigned_sources.merge(command)
@@ -152,11 +156,11 @@ async def unassigned_source_merge(
     "/decision",
     summary="Record a review decision for an unassigned source",
     description=(
-        "Record a terminal decision for an unmatched candidate: classify it as "
-        "noise, accept an external catalogue crossmatch (outcome "
-        "'external_match'), or register it as a novel source (outcome 'novel'). "
-        "The latter two create a new source and materialize the candidate's flux "
-        "measurements onto it. Requires scope lcs:review."
+        "Record a terminal decision for an unmatched candidate. The 'external_match' "
+        "and 'novel' outcomes add the source and its pending flux measurements and "
+        "cutouts to the catalog under the original candidate UUID. The 'noise' outcome "
+        "marks the pending measurements and cutouts as noise in review history. "
+        "Requires scope lcs:review."
     ),
 )
 @requires("lcs:review")
