@@ -43,6 +43,15 @@ endpoints. Each point includes its parent object's name and Minor Planet
 Center number and its optional flux density in mJy. The remote cone search
 takes a radius in arcminutes and returns angular separations in degrees.
 
+## Observation assignment
+
+LightGest accepts an integer `assignment` on each flux measurement and cutout.
+Catalog downloads in CSV, HDF5 and Parquet include `0` for forced photometry,
+`2` for detections assigned by review and `4` for assigned detections whose
+review history was removed. `GET /unassigned/flux/{source_id}` returns pending
+detections (`1`), detections assigned by review (`2`) and noise (`3`). Omitting
+`assignment` on an observation upload defaults to forced photometry.
+
 ## Map catalog
 
 LightGest registers, replaces and deletes map catalog records. LightServe
