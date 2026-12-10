@@ -10,6 +10,7 @@ from lightserve.database import lifespan
 from .auth import setup_auth
 from .catalog import catalog_router
 from .cutouts import cutouts_router
+from .historical_extractions import historical_extractions_router
 from .lightcurves import lightcurves_router
 from .map_lookup import map_lookup_router
 from .maps import maps_router
@@ -48,6 +49,10 @@ openapi_tags = [
             "Entities: Cutout, FluxMeasurement. Requires scope lcs:read."
         ),
     },
+    {
+        "name": "Historical extraction",
+        "description": "Check and retry historical forced photometry runs. Requires scope lcs:review.",
+    },
 ]
 
 app = FastAPI(openapi_tags=openapi_tags, lifespan=lifespan)
@@ -70,6 +75,7 @@ app.include_router(catalog_router)
 app.include_router(sources_router)
 app.include_router(cutouts_router)
 app.include_router(unassigned_sources_router)
+app.include_router(historical_extractions_router)
 
 if settings.telemetry.enable:
     from lightserve.telemetry import configure_telemetry

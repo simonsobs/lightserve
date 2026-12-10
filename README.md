@@ -3,10 +3,11 @@ Lightserve
 
 A lightcurve server, backed by lightcurvedb.
 
-Install with:
+Install from the LightServe checkout alongside the matching LightcurveDB
+checkout that provides historical extraction.
 
 ```
-uv pip install -e ".[dev,ephemeral]"
+uv pip install -e "../lightcurvedb[source-tools]" -e ".[dev,ephemeral]"
 ```
 
 Run an ephemeral server with
@@ -61,6 +62,33 @@ Catalog downloads in CSV, HDF5 and Parquet include `0` for forced photometry,
 review history was removed. `GET /unassigned/flux/{source_id}` returns pending
 detections (`1`), detections assigned by review (`2`) and noise (`3`). Omitting
 `assignment` on an observation upload defaults to forced photometry.
+
+## Historical extraction
+
+To run historical forced photometry while confirming a novel transient, send
+`POST /unassigned/decision` with `outcome` set to `novel` and
+`queue_historical_extraction` set to `true`. The review response includes a
+`historical_extraction_id` when the run is queued. The candidate decision and
+queue entry are stored together.
+
+| LightServe route | Result |
+| --- | --- |
+| `GET /historical-extractions/{extraction_id}` | Return the source ID, timestamps, run status (`queued`, `running`, `completed`, or `failed`) and any last error. |
+| `POST /historical-extractions/{extraction_id}/retry` | Requeue a failed run under the same ID and return `202 Accepted`. Other statuses or a concurrent update return `409 Conflict`. |
+
+All three operations require `lcs:review`. An unknown extraction ID returns
+`404 Not Found`. Extraction requests on SQLite or Parquet return
+`501 Not Implemented`. Reviews without extraction remain available.
+
+The workspace Compose build supplies the matching LightcurveDB checkout to
+LightServe. Initialize its PostgreSQL or TimescaleDB schema before starting
+the worker. Run the sotrplib worker with the same `LIGHTCURVEDB_*` settings
+as LightServe, on a host that can connect to that database and read the
+registered FITS files. Keep the report directory persistent across retries.
+
+```bash
+python -m sotrplib.historical_extraction --run-root /path/to/extraction-runs --poll-seconds 10
+```
 
 ## Map catalog
 

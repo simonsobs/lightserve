@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from lightcurvedb.models.exceptions import (
     CandidateReviewConflictError,
+    HistoricalExtractionUnavailableError,
     SourceNotFoundException,
 )
 from lightcurvedb.models.review import (
@@ -161,6 +162,8 @@ async def unassigned_source_merge(
         "and 'novel' outcomes assign pending flux measurements and cutouts to the "
         "existing catalog source under its original UUID. The 'noise' outcome "
         "marks the pending measurements and cutouts as noise in review history. "
+        "Set queue_historical_extraction on a 'novel' decision to queue historical "
+        "forced photometry and receive a historical_extraction_id. "
         "Requires scope lcs:review."
     ),
 )
@@ -178,3 +181,7 @@ async def unassigned_source_decide(
         return await backend.unassigned_sources.decide(command)
     except CandidateReviewConflictError as error:
         raise _conflict(error)
+    except HistoricalExtractionUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(error)
+        ) from error
