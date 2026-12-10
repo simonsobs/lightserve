@@ -2,10 +2,9 @@
 API for getting unassigned source information.
 """
 
-from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Path, Request, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from lightcurvedb.models.exceptions import (
     CandidateReviewConflictError,
     SourceNotFoundException,
@@ -16,8 +15,8 @@ from lightcurvedb.models.review import (
     CandidateMergeCommand,
     CandidateReviewDecision,
 )
+from lightcurvedb.models.source import ReviewStatus, Source
 from lightcurvedb.models.unassigned_flux import UnassignedFluxMeasurement
-from lightcurvedb.models.unassigned_source import UnassignedSource
 
 from lightserve.database import DatabaseBackend
 
@@ -29,15 +28,14 @@ unassigned_sources_router = APIRouter(prefix="/unassigned", tags=["Unassigned so
 @unassigned_sources_router.get(
     "/",
     summary="List unassigned sources",
-    description="Return all unassigned sources with basic sky position metadata. Requires scope lcs:read.",
+    description="Return all sources with a candidate review. Requires scope lcs:review.",
 )
 @requires("lcs:review")
 async def unassigned_sources_get_list(
     request: Request, backend: DatabaseBackend
-) -> list[UnassignedSource]:
+) -> list[Source]:
     """
-    Get the list of all sources held by the system, along with basic information
-    (e.g. their position on sky).
+    Get all sources with a candidate review.
     """
 
     return await backend.unassigned_sources.get_all()
@@ -46,7 +44,10 @@ async def unassigned_sources_get_list(
 @unassigned_sources_router.get(
     "/search",
     summary="Get unassigned sources within an ICRS great-circle cone search",
-    description="Return a list of unassigned sources within an ICRS cone search. Requires scope lcs:read.",
+    description=(
+        "Search source positions within an ICRS cone. For sources without a fixed "
+        "position, search their detections. Requires scope lcs:review."
+    ),
 )
 @requires("lcs:review")
 async def unassigned_sources_get_in_radius(
@@ -55,16 +56,15 @@ async def unassigned_sources_get_in_radius(
     ra: float,
     dec: float,
     radius_arcmin: float = 2,
-    status: Literal["unmatched", "merged", "external_match", "novel", "noise"]
-    | None = None,
-) -> list[UnassignedSource]:
+    review_status: ReviewStatus | None = Query(default=None, alias="status"),
+) -> list[Source]:
     """
     Get unassigned sources within a cone search.
     """
 
     try:
         return await backend.unassigned_sources.get_in_radius(
-            ra=ra, dec=dec, radius_arcmin=radius_arcmin, status=status
+            ra=ra, dec=dec, radius_arcmin=radius_arcmin, status=review_status
         )
     except ValueError:
         raise HTTPException(
@@ -75,15 +75,16 @@ async def unassigned_sources_get_in_radius(
 
 @unassigned_sources_router.get(
     "/{source_id}",
+    response_model_exclude_unset=True,
     summary="Get unassigned source by id",
-    description="Return a single unassigned source by identifier. Requires scope lcs:read.",
+    description="Return a source with its candidate review by identifier. Requires scope lcs:review.",
 )
 @requires("lcs:review")
 async def unassigned_sources_get_by_id(
     request: Request,
     backend: DatabaseBackend,
     source_id: UUID = Path(..., description="Unassigned source identifier."),
-) -> UnassignedSource:
+) -> Source:
     """
     Get an unassigned source corresponding to a specific ID.
     """
@@ -157,8 +158,8 @@ async def unassigned_source_merge(
     summary="Record a review decision for an unassigned source",
     description=(
         "Record a terminal decision for an unmatched candidate. The 'external_match' "
-        "and 'novel' outcomes add the source and its pending flux measurements and "
-        "cutouts to the catalog under the original candidate UUID. The 'noise' outcome "
+        "and 'novel' outcomes assign pending flux measurements and cutouts to the "
+        "existing catalog source under its original UUID. The 'noise' outcome "
         "marks the pending measurements and cutouts as noise in review history. "
         "Requires scope lcs:review."
     ),

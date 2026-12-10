@@ -12,6 +12,7 @@ from astroquery.simbad import SimbadClass
 from fastapi.testclient import TestClient
 from lightcurvedb.config import settings
 from lightcurvedb.models.exceptions import CatalogConflict, CatalogNotFound
+from lightcurvedb.models.source import Source
 from lightcurvedb.toolkit.sources.actfits import ingest_fits_file
 from socat.client.http import Client
 from socat.client.settings import SOCatClientSettings
@@ -81,7 +82,9 @@ def test_shared_fixed_source(services):
     assert source.source_id == identifier
     assert source.flux == 0 * u.mJy
     assert source == catalog.get_source(source_id=identifier)
-    assert read.get(f"/sources/{identifier}").json()["ra"] == -1
+    stored = read.get(f"/sources/{identifier}").json()
+    assert stored["source_id"] == str(identifier)
+    assert stored["ra"] == -1
     with pytest.raises(CatalogConflict):
         catalog.create_source(source_id=identifier, position=source.position)
 
@@ -115,6 +118,56 @@ def test_shared_fixed_source(services):
     with pytest.raises(CatalogNotFound):
         catalog.update_source(source_id=identifier, name="missing")
     assert ingest.delete(f"/sources/{identifier}").status_code == 404
+
+
+def test_catalog_and_review_return_the_same_source(services):
+    _, read, ingest = services
+    source_id = str(uuid4())
+    source = {
+        "source_id": source_id,
+        "name": "catalog reference",
+        "ra": -13,
+        "dec": 4,
+        "extra": {"origin": "catalog", "flags": ["blind"], "reference_name": "ACT"},
+        "status": "external_match",
+        "version": 2,
+        "first_seen": "2026-01-01T00:00:00Z",
+        "last_seen": "2026-01-02T00:00:00Z",
+        "reviewed_by": "reviewer",
+        "reviewed_at": "2026-01-03T00:00:00Z",
+        "review_metadata": {"external_evidence": {"identifier": "ACT J0000"}},
+    }
+    assert ingest.put("/sources/", json=source).json() == source_id
+    catalog = read.get(f"/sources/{source_id}").json()
+    review = read.get(f"/unassigned/{source_id}").json()
+    assert review == catalog
+    assert review["extra"] == source["extra"]
+    assert Source.model_validate(review) == Source.model_validate(source)
+
+    cone = {"ra": -13, "dec": 4, "status": "external_match"}
+    matches = read.get("/unassigned/search", params=cone).json()
+    assert [s["source_id"] for s in matches] == [source_id]
+    assert read.get("/unassigned/search", params=cone | {"dec": 100}).status_code == 400
+    cone["status"] = "noise"
+    assert read.get("/unassigned/search", params=cone).json() == []
+
+    copied = review | {"source_id": str(uuid4())}
+    assert ingest.put("/sources/batch", json=[copied]).json() == [copied["source_id"]]
+    assert read.get(f"/unassigned/{copied['source_id']}").json() == copied
+
+
+def test_source_ingest_rejects_duplicate_fields(services):
+    _, read, ingest = services
+    source_id = str(uuid4())
+    source = {"ra": 10, "dec": 20, "source_id": source_id, "extra": {"origin": "map"}}
+    for fields in (
+        {"candidate_ra": 30, "candidate_dec": 40},
+        {"candidate_extra": {"origin": "other"}},
+    ):
+        payload = source | fields
+        assert ingest.put("/sources/", json=payload).status_code == 422
+        assert ingest.put("/sources/batch", json=[payload]).status_code == 422
+    assert read.get(f"/sources/{source_id}").status_code == 404
 
 
 def test_fits_ingest_over_http(services, tmp_path):

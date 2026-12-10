@@ -29,6 +29,16 @@ LightServe uses `lcs:read` for queries. LightGest uses `lcs:create` for
 creation and updates and `lcs:delete` for deletion. Each application publishes
 its request and response schemas at `/docs`.
 
+`GET /sources/{source_id}` and `GET /unassigned/{source_id}` return the same
+`Source` for a candidate. The review route requires `lcs:review`.
+SOCat and LightcurveDB use the same `source_id` UUID. `ra` and `dec` give the
+source position, and `extra` contains source metadata including flags and cross-matches.
+Each detection retains its measured coordinates on its flux record. The review
+cone searches those measurements when a source has no fixed position.
+Both routes retain the observation span, review status and version, reviewer,
+decision time and evidence. A source returned by either route can be used as
+the body of a source creation request in another database.
+
 | Resource | LightServe queries | LightGest mutations |
 | --- | --- | --- |
 | `/sources/` | Get by UUID, search `/sources/box`, or select `/sources/flagged/monitored` and `/sources/flagged/pointing` | PUT a source, PATCH or DELETE its UUID, or POST `/sources/resolve` to register an object by name |
