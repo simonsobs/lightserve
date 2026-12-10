@@ -46,6 +46,7 @@ def test_in_memory_catalog_uses_application_backend(monkeypatch):
     ("router", "dependency", "grants", "method", "path", "body"),
     [
         (map_read_router, get_read_backend, [], "GET", "/maps/", None),
+        (read_router, get_read_backend, ["lcs:review"], "GET", "/socat.sqlite", None),
         (
             map_write_router,
             get_write_backend,

@@ -1,11 +1,14 @@
-"""Sky and time queries over the shared source catalog."""
+"""Snapshot downloads and sky and time queries over the shared source catalog."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import UUID
 
 from astropy import units as u
 from astropy.coordinates import ICRS
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from lightcurvedb.models.source import Source
 from lightcurvedb.models.source_catalog import (
     AstroqueryService,
@@ -14,6 +17,7 @@ from lightcurvedb.models.source_catalog import (
 )
 from pydantic import AwareDatetime
 from socat.astroquery import AstroqueryReturn, cone_search
+from starlette.types import Receive, Scope, Send
 
 from lightserve.database import DatabaseBackend
 from lightserve.database.catalog import catalog_errors
@@ -21,12 +25,58 @@ from lightserve.database.catalog import catalog_errors
 from .auth import requires
 
 catalog_router = APIRouter(tags=["Source catalog"])
+SQLITE_MEDIA_TYPE = "application/vnd.sqlite3"
 RightAscension = Annotated[
     float, Query(ge=0, lt=360, description="ICRS right ascension in degrees.")
 ]
 Declination = Annotated[
     float, Query(ge=-90, le=90, description="ICRS declination in degrees.")
 ]
+
+
+class CatalogDownload(FileResponse):
+    """Keep the temporary catalog until the response finishes sending."""
+
+    def __init__(self, path: Path, directory: TemporaryDirectory):
+        super().__init__(
+            path,
+            filename=path.name,
+            media_type=SQLITE_MEDIA_TYPE,
+            headers={"Cache-Control": "no-store"},
+        )
+        self.directory = directory
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.directory.cleanup()
+
+
+@catalog_router.get(
+    "/socat.sqlite",
+    response_class=FileResponse,
+    responses={
+        200: {
+            "content": {
+                SQLITE_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}
+            }
+        },
+        409: {"description": "The source catalog changed or requires recovery."},
+    },
+)
+@requires("lcs:read")
+async def download_socat(request: Request, backend: DatabaseBackend) -> FileResponse:
+    """Download a SQLite snapshot of the shared source catalog."""
+    directory = TemporaryDirectory()
+    path = Path(directory.name) / "socat.sqlite"
+    try:
+        with catalog_errors():
+            await backend.sources.export_sqlite(path)
+        return CatalogDownload(path, directory)
+    except BaseException:
+        directory.cleanup()
+        raise
 
 
 @catalog_router.get("/sources/box", response_model_exclude_unset=True)

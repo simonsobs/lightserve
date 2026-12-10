@@ -54,6 +54,26 @@ endpoints. Each point includes its parent object's name and Minor Planet
 Center number and its optional flux density in mJy. The remote cone search
 takes a radius in arcminutes and returns angular separations in degrees.
 
+### Download SOCat for local processing
+
+`GET /socat.sqlite` requires `lcs:read` and returns a fresh SQLite file with
+`sources`, `solarsystem_objects`, `moving_sources`, and `astroquery_services`.
+On the pipeline host, download the catalog and select it as the local SOCat
+database before running SOTRPLib.
+
+```sh
+curl --fail --show-error --output socat.sqlite \
+  --header "Authorization: Bearer ${LIGHTSERVE_TOKEN}" \
+  "${LIGHTSERVE_URL%/}/socat.sqlite"
+export SOCAT_CLIENT_CLIENT_TYPE=db
+export SOCAT_MODEL_DATABASE_TYPE=sqlite
+export SOCAT_MODEL_DATABASE_NAME="$PWD/socat.sqlite"
+```
+
+With Parquet storage, a concurrent catalog update can return HTTP 409. If
+the response identifies an interrupted solar-system object deletion, a
+catalog operator can retry that deletion before the next download.
+
 ## Observation assignment
 
 LightGest accepts an integer `assignment` on each flux measurement and cutout.

@@ -1,5 +1,7 @@
 """The astronomy client reads LightServe and writes LightGest against one database."""
 
+import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 import astropy.units as u
@@ -64,6 +66,78 @@ def test_client_settings_for_a_shared_gateway(monkeypatch):
     catalog.transport = httpx.MockTransport(gateway)
     registered = catalog.create_service(name="Simbad", config={})
     assert catalog.get_all_services() == [registered]
+
+
+def test_download_socat_for_local_processing(services, tmp_path, monkeypatch):
+    catalog, read, _ = services
+    position = ICRS(359 * u.deg, 5 * u.deg)
+    fixed = catalog.create_source(
+        name="ACT source",
+        position=position,
+        flux=8 * u.mJy,
+        flags={"monitored": True},
+        extra={"notes": ["ACT"]},
+    )
+    ceres = catalog.create_sso(name="Ceres", MPC_id=1, flags={"pointing": True})
+    epoch = Time("2025-01-01", scale="utc")
+    point = catalog.create_ephem(
+        sso_id=ceres.sso_id,
+        MPC_id=1,
+        name="Ceres",
+        time=epoch,
+        position=position,
+        flux=0 * u.mJy,
+    )
+    service = catalog.create_service(name="Simbad", config={"name_col": "main_id"})
+
+    download = read.get("/socat.sqlite")
+    download.raise_for_status()
+    assert download.headers["content-type"] == "application/vnd.sqlite3"
+    assert (
+        download.headers["content-disposition"] == 'attachment; filename="socat.sqlite"'
+    )
+    path = tmp_path / "socat.sqlite"
+    path.write_bytes(download.content)
+    with closing(sqlite3.connect(path)) as db:
+        tables = db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        assert {name for (name,) in tables} == {
+            "sources",
+            "solarsystem_objects",
+            "moving_sources",
+            "astroquery_services",
+        }
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    monkeypatch.setenv("SOCAT_CLIENT_CLIENT_TYPE", "db")
+    monkeypatch.setenv("SOCAT_MODEL_DATABASE_TYPE", "sqlite")
+    monkeypatch.setenv("SOCAT_MODEL_DATABASE_NAME", str(path))
+    local = SOCatClientSettings().client
+    with local.storage:
+        assert local.get_source(source_id=fixed.source_id) == fixed
+        assert local.get_sso(sso_id=ceres.sso_id) == ceres
+        assert local.get_ephem_points(
+            sso_id=ceres.sso_id, t_min=epoch, t_max=epoch
+        ) == [point]
+        assert local.get_all_services() == [service]
+
+
+def test_download_socat_discards_failed_export(services, monkeypatch):
+    _, read, _ = services
+    destinations = []
+
+    async def conflicting_export(path):
+        path.touch()
+        destinations.append(path)
+        raise CatalogConflict("The source catalog changed during export")
+
+    monkeypatch.setattr(
+        read_app.database_backend.sources, "export_sqlite", conflicting_export
+    )
+    download = read.get("/socat.sqlite")
+    assert download.status_code == 409
+    assert download.json()["detail"] == "The source catalog changed during export"
+    (path,) = destinations
+    assert not path.parent.exists()
 
 
 def test_shared_fixed_source(services):
