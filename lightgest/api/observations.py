@@ -9,6 +9,7 @@ from lightcurvedb.models.cutout import Cutout
 from lightcurvedb.models.flux import FluxMeasurement
 
 from lightgest.database import DatabaseBackend
+from lightserve.database.catalog import catalog_errors
 
 from .auth import requires
 
@@ -57,12 +58,15 @@ async def add_observation_batch(
     backend: DatabaseBackend,
     flux_measurements: list[FluxMeasurement] | None = None,
     cutouts: list[Cutout] | None = None,
+    resume: bool = False,
 ) -> None:
-    if flux_measurements:
-        await backend.fluxes.create_batch(measurements=flux_measurements)
+    """When resuming, keep observations already stored under their measurement IDs."""
+    with catalog_errors():
+        if flux_measurements:
+            await backend.fluxes.create_batch(flux_measurements, resume=resume)
 
-    if cutouts:
-        await backend.cutouts.create_batch(cutouts=cutouts)
+        if cutouts:
+            await backend.cutouts.create_batch(cutouts, resume=resume)
 
     return
 
@@ -71,8 +75,7 @@ async def add_observation_batch(
     "/parquet",
     summary="Create flux measurements from Parquet",
     description=(
-        "Upload a Parquet file of flux measurements. "
-        "Requires scope lcs:create."
+        "Upload a Parquet file of flux measurements. Requires scope lcs:create."
     ),
 )
 @requires("lcs:create")

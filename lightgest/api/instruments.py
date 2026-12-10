@@ -23,7 +23,21 @@ async def instruments_put(
     request: Request,
     instrument: Instrument,
     backend: DatabaseBackend,
+    resume: bool = False,
 ) -> str:
+    """When resuming, reuse a matching module and band for the same telescope."""
+    if resume:
+        try:
+            existing = await backend.instruments.get(
+                frequency=instrument.frequency, module=instrument.module
+            )
+        except InstrumentNotFoundException:
+            pass
+        else:
+            if existing.telescope.casefold() != instrument.telescope.casefold():
+                raise HTTPException(409, "Instrument belongs to a different telescope")
+            return existing.instrument
+
     return await backend.instruments.create(instrument=instrument)
 
 

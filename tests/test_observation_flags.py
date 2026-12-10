@@ -127,6 +127,78 @@ def test_parquet_upload_preserves_masks(clients, measurement):
     ]
 
 
+def test_resume_adds_missing_cutout_and_keeps_flux(tmp_path, monkeypatch, measurement):
+    monkeypatch.setattr(settings, "backend_type", "sqlite")
+    monkeypatch.setattr(settings, "sqlite_path", tmp_path / "observations.sqlite")
+    measurement["assignment"] = 1
+    instrument = {
+        "frequency": measurement["frequency"],
+        "module": measurement["module"],
+        "instrument": "ACT",
+        "telescope": "ACT",
+        "details": {},
+    }
+    cutout = {
+        **{
+            key: measurement[key]
+            for key in (
+                "measurement_id",
+                "source_id",
+                "time",
+                "frequency",
+                "module",
+                "assignment",
+            )
+        },
+        "units": "mJy",
+        "data": [[1.0]],
+    }
+    batch = "/observations/batch?resume=true"
+
+    with (
+        TestClient(ingest_app) as ingest,
+        TestClient(read_app) as read,
+    ):
+        source = {key: measurement[key] for key in ("source_id", "ra", "dec")}
+        assert ingest.put("/sources/", json=source).is_success
+        for _ in range(2):
+            assert ingest.put("/instruments/?resume=true", json=instrument).is_success
+        assert ingest.put(batch, json={"flux_measurements": [measurement]}).is_success
+
+        source_id = measurement["source_id"]
+        decision = read.post(
+            "/unassigned/decision",
+            json={
+                "source_id": source_id,
+                "expected_version": 1,
+                "outcome": "novel",
+                "reviewer": "test-reviewer",
+                "novel_name": "Reviewed ACT source",
+            },
+        )
+        assert decision.is_success, decision.text
+
+        replay = {
+            "flux_measurements": [{**measurement, "flux": 9}],
+            "cutouts": [cutout],
+        }
+        for _ in range(2):
+            response = ingest.put(batch, json=replay)
+            assert response.is_success, response.text
+
+        fluxes = read.get(f"/unassigned/flux/{source_id}").json()
+        assert [
+            (row["measurement_id"], row["flux"], row["assignment"]) for row in fluxes
+        ] == [(measurement["measurement_id"], measurement["flux"], 2)]
+        stored_cutout = read.portal.call(
+            read_app.database_backend.cutouts.retrieve_cutout,
+            UUID(source_id),
+            UUID(measurement["measurement_id"]),
+        )
+        assert stored_cutout.measurement_id == UUID(measurement["measurement_id"])
+        assert stored_cutout.assignment == 2
+
+
 def test_empty_parquet_download_can_be_uploaded(clients):
     ingest, read = clients
     download = read.get(f"/lightcurves/{uuid4()}.parquet")
