@@ -18,7 +18,7 @@ dependencies = [
     "pydantic_numpy",
     "psycopg_binary",
     "fastapi>=0.115.0",
-    "lightcurvedb[source-tools]>=0.2.0",
+    "lightcurvedb[source-tools]>=0.2.1",
     "uvicorn",
     "psycopg",
     "astropy",

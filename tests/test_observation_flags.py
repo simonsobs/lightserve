@@ -6,12 +6,17 @@ import h5py
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from lightcurvedb.config import settings
+from lightcurvedb.models import PhotometryAssignment
 from lightcurvedb.models.flux import FluxMeasurement
+from soauth.toolkit.fastapi import mock_global_setup
 
 from lightgest.api import app as ingest_app
 from lightserve.api import app as read_app
+from lightserve.api.cutouts import cutouts_router
+from lightserve.database import get_backend
 
 
 @pytest.fixture
@@ -105,6 +110,42 @@ def test_observation_masks_in_downloads(clients, measurement):
     assert image.status_code == 200
     assert "X-Flags" not in image.headers
     assert "X-Flag-Overrides" not in image.headers
+
+
+def test_cutout_for_pending_detection(clients, measurement):
+    ingest, read = clients
+    measurement["assignment"] = PhotometryAssignment.UNASSIGNED
+    cutout = {
+        **{
+            key: measurement[key]
+            for key in ("source_id", "time", "frequency", "module", "assignment")
+        },
+        "units": "mJy",
+        "data": [[1.0, 2.0]],
+    }
+    response = ingest.put(
+        "/observations/", json={"flux_measurement": measurement, "cutout": cutout}
+    )
+    assert response.is_success, response.text
+
+    url = f"/cutouts/flux/{measurement['source_id']}/{measurement['measurement_id']}"
+    params = {"ext": "png"}
+    assert read.get(url, params=params).status_code == 404
+
+    image = read.get(url, params={**params, "unassigned": "true"})
+    assert image.is_success, image.text
+    assert image.headers["content-type"] == "image/png"
+
+
+def test_candidate_cutout_requires_review_scope(measurement):
+    app = mock_global_setup(FastAPI(), grants=["lcs:read"])
+    app.include_router(cutouts_router)
+    app.dependency_overrides[get_backend] = lambda: None
+
+    url = f"/cutouts/flux/{measurement['source_id']}/{measurement['measurement_id']}"
+    with TestClient(app) as client:
+        image = client.get(url, params={"ext": "png", "unassigned": "true"})
+    assert image.status_code == 403
 
 
 def test_parquet_upload_preserves_masks(clients, measurement):

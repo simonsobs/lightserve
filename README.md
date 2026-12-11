@@ -40,12 +40,19 @@ Both routes retain the observation span, review status and version, reviewer,
 decision time and evidence. A source returned by either route can be used as
 the body of a source creation request in another database.
 
+`POST /unassigned/merge` and `POST /unassigned/decision` record the authenticated
+SOAuth username as the reviewer. Clients can omit `reviewer` from the request.
+
 | Resource | LightServe queries | LightGest mutations |
 | --- | --- | --- |
 | `/sources/` | Get by UUID, search `/sources/box`, or select `/sources/flagged/monitored` and `/sources/flagged/pointing` | PUT a source, PATCH or DELETE its UUID, or POST `/sources/resolve` to register an object by name |
 | `/solar-system-objects/` | List objects, filter by name or MPC number, get by UUID, or search `/solar-system-objects/box` | PUT an object, PATCH or DELETE its UUID |
 | `/ephemerides/` | Get a point by UUID, or list `/solar-system-objects/{sso_id}/ephemerides` in time order | PUT a point, PATCH or DELETE its UUID |
 | `/astroquery-services/` | Get by UUID, list services, filter by name, or query registered services at `/astroquery-services/cone` | PUT a service and its column configuration, PATCH or DELETE its UUID |
+
+`GET /sources/` lists all sources by default. Use
+`GET /sources/?observed_only=true` to list sources with at least one catalog
+flux measurement at any date.
 
 Sky boxes use inclusive ICRS coordinates in degrees. Right ascension bounds
 are in `[0, 360)`. An upper bound smaller than the lower bound crosses zero.

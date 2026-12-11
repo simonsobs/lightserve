@@ -194,6 +194,55 @@ def test_shared_fixed_source(services):
     assert ingest.delete(f"/sources/{identifier}").status_code == 404
 
 
+def test_list_sources_with_catalog_photometry(services):
+    _, read, ingest = services
+    observed_id = str(uuid4())
+    catalog_only_id = str(uuid4())
+    for source_id in (observed_id, catalog_only_id):
+        ingest.put(
+            "/sources/", json={"source_id": source_id, "ra": 0, "dec": 0}
+        ).raise_for_status()
+
+    ingest.put(
+        "/instruments/",
+        json={
+            "frequency": 150,
+            "module": "i1",
+            "instrument": "ACT",
+            "telescope": "ACT",
+            "details": {},
+        },
+    ).raise_for_status()
+    ingest.put(
+        "/observations/batch",
+        json={
+            "flux_measurements": [
+                {
+                    "measurement_id": str(uuid4()),
+                    "source_id": observed_id,
+                    "time": "2019-06-10T00:00:00Z",
+                    "frequency": 150,
+                    "module": "i1",
+                    "ra": 0,
+                    "dec": 0,
+                    "ra_uncertainty": None,
+                    "dec_uncertainty": None,
+                    "flux": 1,
+                    "flux_err": 0.1,
+                }
+            ]
+        },
+    ).raise_for_status()
+
+    catalog = read.get("/sources/").raise_for_status().json()
+    assert {source["source_id"] for source in catalog} == {observed_id, catalog_only_id}
+
+    observed = read.get("/sources/", params={"observed_only": True})
+    assert [source["source_id"] for source in observed.raise_for_status().json()] == [
+        observed_id
+    ]
+
+
 def test_catalog_and_review_return_the_same_source(services):
     _, read, ingest = services
     source_id = str(uuid4())

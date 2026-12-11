@@ -18,12 +18,33 @@ from lightcurvedb.models.review import (
 )
 from lightcurvedb.models.source import ReviewStatus, Source
 from lightcurvedb.models.unassigned_flux import UnassignedFluxMeasurement
+from pydantic import Field
 
 from lightserve.database import DatabaseBackend
 
 from .auth import requires
 
 unassigned_sources_router = APIRouter(prefix="/unassigned", tags=["Unassigned sources"])
+
+
+class CandidateMergeRequest(CandidateMergeCommand):
+    reviewer: str = Field(default="", exclude=True, deprecated=True)
+
+
+class CandidateDecisionRequest(CandidateDecisionCommand):
+    reviewer: str = Field(default="", exclude=True, deprecated=True)
+
+
+def review_username(request: Request) -> str:
+    """Return the verified SOAuth username used for audit attribution."""
+    username = (request.user.display_name or "").strip()
+    if not username or len(username) > 256:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A valid SOAuth username is required to review candidates",
+        )
+
+    return username
 
 
 @unassigned_sources_router.get(
@@ -136,18 +157,23 @@ def _conflict(error: CandidateReviewConflictError) -> HTTPException:
     description=(
         "Move the candidate's pending flux measurements and cutouts to the target "
         "candidate's source ID and mark the original candidate merged. Both candidates "
-        "must be unmatched. Requires scope lcs:review."
+        "must be unmatched. Records the authenticated SOAuth username as reviewer. "
+        "Requires scope lcs:review."
     ),
 )
 @requires("lcs:review")
 async def unassigned_source_merge(
     request: Request,
-    command: CandidateMergeCommand,
+    payload: CandidateMergeRequest,
     backend: DatabaseBackend,
 ) -> CandidateMerge:
     """
     Merge the candidate's observations into the specified target candidate.
     """
+    command = CandidateMergeCommand(
+        **payload.model_dump(), reviewer=review_username(request)
+    )
+
     try:
         return await backend.unassigned_sources.merge(command)
     except CandidateReviewConflictError as error:
@@ -164,19 +190,24 @@ async def unassigned_source_merge(
         "marks the pending measurements and cutouts as noise in review history. "
         "Set queue_historical_extraction on a 'novel' decision to queue historical "
         "forced photometry and receive a historical_extraction_id. "
+        "Records the authenticated SOAuth username as reviewer. "
         "Requires scope lcs:review."
     ),
 )
 @requires("lcs:review")
 async def unassigned_source_decide(
     request: Request,
-    command: CandidateDecisionCommand,
+    payload: CandidateDecisionRequest,
     backend: DatabaseBackend,
 ) -> CandidateReviewDecision:
     """
     Record a terminal decision (noise, external_match, or novel) for an
     unassigned source.
     """
+    command = CandidateDecisionCommand(
+        **payload.model_dump(), reviewer=review_username(request)
+    )
+
     try:
         return await backend.unassigned_sources.decide(command)
     except CandidateReviewConflictError as error:

@@ -60,19 +60,24 @@ async def sources_get_in_cone(
     "/",
     summary="List sources",
     description=(
-        "Return all sources with basic sky position metadata and computed "
+        "Return sources with basic sky position metadata and computed "
         "properties (e.g. median flux per band). Requires scope lcs:read."
     ),
 )
 @requires("lcs:read")
-async def sources_get_list(request: Request, backend: DatabaseBackend) -> list[Source]:
+async def sources_get_list(
+    request: Request,
+    backend: DatabaseBackend,
+    observed_only: bool = Query(
+        False, description="Require at least one catalog flux measurement at any date."
+    ),
+) -> list[Source]:
     """
-    Get the list of all sources held by the system, along with basic information
-    (e.g. their position on sky) and computed properties (e.g. median flux per
-    band).
+    List sources with basic metadata and computed properties, optionally
+    requiring catalog photometry.
     """
 
-    return await source_read_all(backend)
+    return await source_read_all(backend, observed_only=observed_only)
 
 
 @sources_router.get(

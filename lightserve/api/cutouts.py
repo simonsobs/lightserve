@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from lightserve.database import DatabaseBackend
 
-from .auth import requires
+from .auth import has_required_scope, requires
 
 cutouts_router = APIRouter(prefix="/cutouts", tags=["Cutouts"])
 
@@ -133,7 +133,8 @@ renderer = Renderer(format="png")
     "/flux/{source_id}/{measurement_id}",
     summary="Get cutout by flux measurement id",
     description=(
-        "Return a rendered cutout for a flux measurement. Requires scope lcs:read."
+        "Return a rendered cutout for a flux measurement. Requires scope lcs:read. "
+        "Candidate cutouts also require lcs:review."
     ),
 )
 @requires("lcs:read")
@@ -147,15 +148,20 @@ async def cutouts_get_from_flux_id(
     ext: Literal["png", "fits", "hdf5"] = Query(
         ..., description="Output format for the rendered cutout."
     ),
+    unassigned: bool = Query(
+        False, description="Look up the cutout in the candidate's review history."
+    ),
     render_options: RenderOptions = Depends(RenderOptions),
 ) -> Response:
     """
-    Return the cutout assocaited with a flux measurement's ID.
+    Return the cutout associated with a flux measurement's ID.
     """
+    if unassigned:
+        has_required_scope(request, ["lcs:review"])
 
     try:
         cutout = await backend.cutouts.retrieve_cutout(
-            source_id=source_id, measurement_id=measurement_id
+            source_id=source_id, measurement_id=measurement_id, unassigned=unassigned
         )
         filename = f"cutout_flux_id_{measurement_id}.{ext}"
     except CutoutNotFoundException:
