@@ -2,6 +2,7 @@
 API for getting source information.
 """
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
@@ -12,8 +13,10 @@ from lightcurvedb.client.source import (
 )
 from lightcurvedb.models.exceptions import SourceNotFoundException
 from lightcurvedb.models.feed import FeedResult
+from lightcurvedb.models.flux_filter import FluxFilter
 from lightcurvedb.models.source import Source
 from lightcurvedb.models.statistics import SourceStatistics
+from pydantic import Field
 
 from lightserve.database import DatabaseBackend
 
@@ -21,6 +24,13 @@ from .auth import requires
 from .settings import settings
 
 sources_router = APIRouter(prefix="/sources", tags=["Sources"])
+
+
+class SourceListQuery(FluxFilter):
+    observed_only: bool = Field(
+        default=False,
+        description="Require at least one catalog flux measurement at any date.",
+    )
 
 
 @sources_router.get(
@@ -68,16 +78,14 @@ async def sources_get_in_cone(
 async def sources_get_list(
     request: Request,
     backend: DatabaseBackend,
-    observed_only: bool = Query(
-        False, description="Require at least one catalog flux measurement at any date."
-    ),
+    flux: Annotated[SourceListQuery, Query()],
 ) -> list[Source]:
     """
     List sources with basic metadata and computed properties, optionally
     requiring catalog photometry.
     """
 
-    return await source_read_all(backend, observed_only=observed_only)
+    return await source_read_all(backend, flux, observed_only=flux.observed_only)
 
 
 @sources_router.get(
