@@ -2,6 +2,7 @@
 API for getting source information.
 """
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
@@ -12,8 +13,10 @@ from lightcurvedb.client.source import (
 )
 from lightcurvedb.models.exceptions import SourceNotFoundException
 from lightcurvedb.models.feed import FeedResult
+from lightcurvedb.models.flux_filter import FluxFilter
 from lightcurvedb.models.source import Source
 from lightcurvedb.models.statistics import SourceStatistics
+from pydantic import ConfigDict, Field
 
 from lightserve.database import DatabaseBackend
 
@@ -21,6 +24,15 @@ from .auth import requires
 from .settings import settings
 
 sources_router = APIRouter(prefix="/sources", tags=["Sources"])
+
+
+class SourceListQuery(FluxFilter):
+    model_config = ConfigDict(extra="forbid")
+
+    observed_only: bool = Field(
+        default=False,
+        description="Require at least one catalog flux measurement at any date.",
+    )
 
 
 @sources_router.get(
@@ -61,23 +73,22 @@ async def sources_get_in_cone(
     summary="List sources",
     description=(
         "Return sources with basic sky position metadata and computed "
-        "properties (e.g. median flux per band). Requires scope lcs:read."
+        "properties. Filter by the stored 30-day median, all-time median, or "
+        "latest usable flux measurement in the band. Requires scope lcs:read."
     ),
 )
 @requires("lcs:read")
 async def sources_get_list(
     request: Request,
     backend: DatabaseBackend,
-    observed_only: bool = Query(
-        False, description="Require at least one catalog flux measurement at any date."
-    ),
+    flux: Annotated[SourceListQuery, Query()],
 ) -> list[Source]:
     """
     List sources with basic metadata and computed properties, optionally
     requiring catalog photometry.
     """
 
-    return await source_read_all(backend, observed_only=observed_only)
+    return await source_read_all(backend, flux, observed_only=flux.observed_only)
 
 
 @sources_router.get(
