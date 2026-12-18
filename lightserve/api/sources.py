@@ -73,8 +73,8 @@ async def sources_get_in_cone(
     summary="List sources",
     description=(
         "Return sources with basic sky position metadata and computed "
-        "properties. Band flux is the equal-weight mean of the array medians "
-        "over the 30 days ending at the latest usable observation in the band. Requires scope lcs:read."
+        "properties. Filter by the stored 30-day median, all-time median, or "
+        "latest usable flux measurement in the band. Requires scope lcs:read."
     ),
 )
 @requires("lcs:read")
