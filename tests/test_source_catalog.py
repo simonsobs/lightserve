@@ -253,6 +253,14 @@ def test_list_sources_with_catalog_photometry(services):
     assert [source["source_id"] for source in filtered] == [observed_id]
     assert filtered[0]["properties"]["median_flux"] == {"f150": 1.0}
 
+    assert (
+        read.get(
+            "/sources/",
+            params={"flux_frequency": 150, "flux_start": "2019-06-10T00:00:00Z"},
+        ).status_code
+        == 422
+    )
+
 
 def test_catalog_and_review_return_the_same_source(services):
     _, read, ingest = services

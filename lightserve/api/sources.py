@@ -16,7 +16,7 @@ from lightcurvedb.models.feed import FeedResult
 from lightcurvedb.models.flux_filter import FluxFilter
 from lightcurvedb.models.source import Source
 from lightcurvedb.models.statistics import SourceStatistics
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from lightserve.database import DatabaseBackend
 
@@ -27,6 +27,8 @@ sources_router = APIRouter(prefix="/sources", tags=["Sources"])
 
 
 class SourceListQuery(FluxFilter):
+    model_config = ConfigDict(extra="forbid")
+
     observed_only: bool = Field(
         default=False,
         description="Require at least one catalog flux measurement at any date.",
@@ -72,7 +74,7 @@ async def sources_get_in_cone(
     description=(
         "Return sources with basic sky position metadata and computed "
         "properties. Band flux is the equal-weight mean of the array medians "
-        "in the requested observation window. Requires scope lcs:read."
+        "over the 30 days ending at the latest usable observation in the band. Requires scope lcs:read."
     ),
 )
 @requires("lcs:read")
